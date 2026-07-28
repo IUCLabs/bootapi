@@ -1,0 +1,20 @@
+{{- /*
+iPXE boot script for a known host. Chains the OS installer kernel+initrd and
+points inst.ks= back at bootapi's /ks/<hostname> endpoint, mirroring how Cobbler
+generated a per-MAC gPXE script that carried inst.ks=.
+
+Requires BOOTAPI_BOOT_BASE_URL (KernelURL/InitrdURL) and BOOTAPI_BASE_URL
+(KickstartURL) to be configured.
+*/ -}}
+#!ipxe
+echo bootapi: provisioning {{ .FQDN }} ({{ .Platform }})
+{{ if and .KernelURL .InitrdURL -}}
+kernel {{ .KernelURL }} initrd=initrd.img inst.repo={{ .BootBaseURL }} inst.ks={{ .KickstartURL }} inst.text ip=dhcp net.ifnames=0
+initrd {{ .InitrdURL }}
+boot
+{{- else -}}
+echo bootapi: BOOTAPI_BOOT_BASE_URL not configured; cannot build a boot line
+echo Falling back to local disk in 5s
+sleep 5
+exit
+{{- end }}
