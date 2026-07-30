@@ -5,7 +5,7 @@ steps:
   - name: docker-build
     image: woodpeckerci/plugin-docker-buildx
     settings:
-      repo: git.unkin.net/unkin/bootapi
+      repo: artifactapi.k8s.syd1.au.unkin.net/docker-internal/bootapi
       dry_run: true
     backend_options:
       kubernetes:
