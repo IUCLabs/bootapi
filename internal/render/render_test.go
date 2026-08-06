@@ -136,7 +136,7 @@ func TestRenderIPXECatalog(t *testing.T) {
 	mustContain(t, s, "kernel "+artifactBase+"/almalinux/9/BaseOS/x86_64/os/images/pxeboot/vmlinuz")
 	mustContain(t, s, "initrd "+artifactBase+"/almalinux/9/BaseOS/x86_64/os/images/pxeboot/initrd.img")
 	mustContain(t, s, "inst.repo="+artifactBase+"/almalinux/9/BaseOS/x86_64/os")
-	mustContain(t, s, "inst.ks=http://bootapi.example.net/ks/web01")
+	mustContain(t, s, "inst.ks.sendmac inst.ks=http://bootapi.example.net/ks/web01")
 	mustContain(t, s, "inst.text") // catalog kernel arg
 	mustContain(t, s, "net.ifnames=0")
 }
