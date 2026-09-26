@@ -46,14 +46,15 @@ type Config struct {
 	DefaultTemplate string
 
 	// --- template git-sync (preferred over TemplateDir) ---
-	// TemplateGitURL, when set, makes bootapi clone a templates repo and re-pull
+	// TemplateGitURL, when set, makes bootapi fetch a templates repo's branch
+	// tarball over HTTP (<repo>/archive/<branch>.tar.gz) and re-fetch
 	// it every TemplateGitInterval, atomically swapping the loaded set on change
 	// and keeping the last-good set on a parse failure.
 	TemplateGitURL      string
 	TemplateGitBranch   string
 	TemplateGitInterval time.Duration
 	// TemplateGitToken is an optional token for a private templates repo,
-	// injected into the HTTPS clone URL. Empty for a public repo.
+	// sent as a Gitea token header. Empty for a public repo.
 	TemplateGitToken string
 
 	// BaseURL is the http:// base PXE clients use to reach bootapi. It is baked

@@ -88,7 +88,7 @@ internal/model/      Host/Interface data model (incl. pxe_enabled gate)
 internal/netbox/     NetBox client (reads + pxe_enabled write) + TTL cache, behind an interface
 internal/catalog/    distro catalog: NetBox host -> boot images/kickstart
 internal/render/     text/template engine (swappable Set), selection, loader
-internal/gitsync/    periodic git pull + atomic template reload (last-good)
+internal/gitsync/    periodic templates-tarball fetch + atomic reload (last-good)
 internal/server/     chi HTTP handlers + Prometheus metrics
 templates/           embedded defaults: kickstart, iPXE, catalog/*.yaml
 docs/                see above

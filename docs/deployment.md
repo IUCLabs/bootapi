@@ -44,10 +44,9 @@ Create `apps/base/bootapi/` following the argocd-apps `AGENTS.md` pattern:
    as `BOOTAPI_NETBOX_TOKEN_FILE` / `BOOTAPI_PROVISION_TOKEN_FILE` /
    `BOOTAPI_ROOT_PASSWORD_HASH_FILE` (mount the Secret). Least-privilege
    securityContext (`runAsNonRoot`, `drop: [all]`). Baseline resources: requests
-   `512Mi`/`1`, limits `2Gi`/`2` cpu. The pod needs `git` on PATH for template
-   sync (the distroless image includes only the static binary — either add a git
-   layer, use an initContainer that seeds the checkout, or fall back to a
-   ConfigMap; simplest is a small alpine+git base for this service).
+   `512Mi`/`1`, limits `2Gi`/`2` cpu. No `git` binary and no writable volume
+   are needed: template sync is an HTTP fetch of the repo's branch tarball, held
+   in memory.
 6. **Service + exposure**: see the Gateway section below.
 7. Register in `argocd/applicationsets/platform.yaml` (`apps/overlays/*/bootapi`)
    and the platform AppProject destinations.
