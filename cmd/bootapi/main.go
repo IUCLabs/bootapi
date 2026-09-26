@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 
 	"git.unkin.net/unkin/bootapi/internal/config"
@@ -133,10 +132,10 @@ func runValidate(dir string) int {
 	return 0
 }
 
-// buildEngine constructs the render Engine and, when a templates git repo is
-// configured, a Syncer that reloads it periodically. Precedence: git repo →
-// local override dir → embedded defaults only. Git/dir failures degrade to the
-// embedded defaults rather than failing startup.
+// buildEngine constructs the render Engine and, when a templates repo is
+// configured, a Syncer that reloads it periodically. Precedence: templates repo
+// → local override dir → embedded defaults only. Fetch/dir failures degrade to
+// the embedded defaults rather than failing startup.
 func buildEngine(ctx context.Context, cfg *config.Config, rcfg render.RenderConfig) (*render.Engine, *gitsync.Syncer, error) {
 	switch {
 	case cfg.TemplateGitURL != "":
@@ -145,11 +144,10 @@ func buildEngine(ctx context.Context, cfg *config.Config, rcfg render.RenderConf
 			Branch:   cfg.TemplateGitBranch,
 			Token:    cfg.TemplateGitToken,
 			Interval: cfg.TemplateGitInterval,
-			WorkDir:  filepath.Join(os.TempDir(), "bootapi-templates"),
 		}, templates.FS)
 		set, gerr := syncer.Bootstrap(ctx)
 		if gerr != nil {
-			slog.Warn("template git bootstrap degraded to embedded defaults", "err", gerr)
+			slog.Warn("template bootstrap degraded to embedded defaults", "err", gerr)
 		}
 		engine := render.NewEngine(rcfg, set)
 		syncer.SetEngine(engine)

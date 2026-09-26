@@ -8,7 +8,8 @@ bootapi ships an embedded default set and lets you override or extend it.
   `templates/ipxe/*.ipxe.tmpl` and `templates/catalog/*.yaml`, compiled into the
   binary (`templates/embed.go`). These are the always-available startup fallback.
 - **Template git repo** (preferred in prod): `BOOTAPI_TEMPLATE_GIT_URL`. bootapi
-  clones it at startup and re-pulls every `BOOTAPI_TEMPLATE_GIT_INTERVAL`
+  fetches the branch tarball (`<repo>/archive/<branch>.tar.gz`) over HTTP at
+  startup and re-fetches every `BOOTAPI_TEMPLATE_GIT_INTERVAL`
   (default 3m, like argocd), atomically swapping the loaded set on change. A
   parse failure keeps the **last-good** set and is only logged + counted
   (`bootapi_template_sync_failures_total`), so a bad push can't take bootapi
