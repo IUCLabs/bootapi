@@ -47,7 +47,10 @@ func main() {
 		slog.Warn("no NetBox token set (BOOTAPI_NETBOX_TOKEN/_FILE); NetBox reads will likely be denied")
 	}
 	if cfg.ProvisionToken == "" {
-		slog.Warn("no BOOTAPI_PROVISION_TOKEN set; the /provisioned callback is disabled (pxe_enabled will not auto-clear)")
+		slog.Warn("no BOOTAPI_PROVISION_TOKEN set; the /provisioned callback and /logs relay are disabled")
+	}
+	if cfg.VLInsertURL == "" {
+		slog.Warn("BOOTAPI_VLINSERT_URL is empty; the /logs installer log relay is disabled")
 	}
 
 	rcfg := render.RenderConfig{
@@ -92,6 +95,8 @@ func main() {
 		Cache:              cache,
 		UnknownMACFallback: cfg.UnknownMACFallback,
 		ProvisionToken:     cfg.ProvisionToken,
+		VLInsertURL:        cfg.VLInsertURL,
+		VLInsertTimeout:    cfg.VLInsertTimeout,
 		TLSAddr:            cfg.TLSListenAddr,
 		TLSCertFile:        cfg.TLSCertFile,
 		TLSKeyFile:         cfg.TLSKeyFile,

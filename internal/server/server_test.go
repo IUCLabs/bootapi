@@ -2,10 +2,13 @@ package server
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"git.unkin.net/unkin/bootapi/internal/model"
 	"git.unkin.net/unkin/bootapi/internal/netbox"
@@ -69,6 +72,11 @@ func newTestServer(t *testing.T, nb netbox.API, fallback string) *Server {
 
 func newTestServerToken(t *testing.T, nb netbox.API, fallback, provToken string) *Server {
 	t.Helper()
+	return newTestServerLogs(t, nb, fallback, provToken, "")
+}
+
+func newTestServerLogs(t *testing.T, nb netbox.API, fallback, provToken, vlURL string) *Server {
+	t.Helper()
 	set, err := render.BuildSet(templates.FS, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +88,10 @@ func newTestServerToken(t *testing.T, nb netbox.API, fallback, provToken string)
 		DefaultDomain: "main.unkin.net", DefaultTemplate: "almalinux9",
 		RootPasswordHash: "$6$abc$def",
 	}, set)
-	return New(Options{NetBox: nb, Engine: eng, UnknownMACFallback: fallback, ProvisionToken: provToken})
+	return New(Options{
+		NetBox: nb, Engine: eng, UnknownMACFallback: fallback,
+		ProvisionToken: provToken, VLInsertURL: vlURL, VLInsertTimeout: 2 * time.Second,
+	})
 }
 
 func do(t *testing.T, h http.Handler, path string) *httptest.ResponseRecorder {
@@ -288,6 +299,190 @@ func TestLooksLikeMAC(t *testing.T) {
 	for _, s := range no {
 		if looksLikeMAC(s) {
 			t.Errorf("looksLikeMAC(%q) = true, want false", s)
+		}
+	}
+}
+
+// vlStub is a stand-in vlinsert that records what bootapi forwarded.
+type vlStub struct {
+	srv    *httptest.Server
+	hits   int
+	path   string
+	query  url.Values
+	body   string
+	ctype  string
+	status int
+}
+
+func newVLStub(t *testing.T, status int) *vlStub {
+	t.Helper()
+	v := &vlStub{status: status}
+	v.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("vlinsert stub read body: %v", err)
+		}
+		v.hits++
+		v.path, v.query, v.body, v.ctype = r.URL.Path, r.URL.Query(), string(b), r.Header.Get("Content-Type")
+		w.WriteHeader(v.status)
+	}))
+	t.Cleanup(v.srv.Close)
+	return v
+}
+
+func postLogs(t *testing.T, h http.Handler, path, token, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/x-ndjson")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestLogRelayForwardsToVLInsert(t *testing.T) {
+	vl := newVLStub(t, http.StatusNoContent)
+	res := &fakeNB{byMAC: map[string]*model.Host{"aa:bb:cc:00:11:22": testHost()}}
+	h := newTestServerLogs(t, res, "local", "prov-secret", vl.srv.URL).Router()
+
+	batch := `{"time":"2026-10-03T00:00:00Z","serial":"SN1","phase":"discovery","msg":"hello"}`
+	rec := postLogs(t, h, "/logs?mac=aa:bb:cc:00:11:22", "prov-secret", batch+"\n")
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202\n%s", rec.Code, rec.Body.String())
+	}
+	if vl.hits != 1 {
+		t.Fatalf("vlinsert hits = %d, want 1", vl.hits)
+	}
+	if vl.path != "/insert/jsonline" {
+		t.Errorf("path = %q", vl.path)
+	}
+	for k, want := range map[string]string{
+		"_stream_fields": "serial,phase",
+		"_msg_field":     "msg",
+		"_time_field":    "time",
+	} {
+		if got := vl.query.Get(k); got != want {
+			t.Errorf("query %s = %q, want %q", k, got, want)
+		}
+	}
+	// extra_fields carries only what bootapi observed, not client claims.
+	if got := vl.query.Get("extra_fields"); got != "src_ip=192.0.2.1,device=web01" {
+		t.Errorf("extra_fields = %q", got)
+	}
+	if strings.TrimSpace(vl.body) != batch {
+		t.Errorf("forwarded body = %q", vl.body)
+	}
+	if vl.ctype != "application/x-ndjson" {
+		t.Errorf("forwarded content-type = %q", vl.ctype)
+	}
+}
+
+func TestLogRelayUnresolvedMACStillForwards(t *testing.T) {
+	vl := newVLStub(t, http.StatusNoContent)
+	h := newTestServerLogs(t, &fakeNB{}, "local", "prov-secret", vl.srv.URL).Router()
+
+	rec := postLogs(t, h, "/logs?mac=de:ad:be:ef:00:00", "prov-secret", `{"msg":"x"}`+"\n")
+	if rec.Code != http.StatusAccepted || vl.hits != 1 {
+		t.Fatalf("status = %d hits = %d, want 202/1", rec.Code, vl.hits)
+	}
+	if got := vl.query.Get("extra_fields"); got != "src_ip=192.0.2.1" {
+		t.Errorf("unresolved MAC must omit device: extra_fields = %q", got)
+	}
+}
+
+func TestLogRelayAuth(t *testing.T) {
+	vl := newVLStub(t, http.StatusNoContent)
+	h := newTestServerLogs(t, &fakeNB{}, "local", "prov-secret", vl.srv.URL).Router()
+
+	if rec := postLogs(t, h, "/logs", "wrong", `{"msg":"x"}`); rec.Code != http.StatusUnauthorized {
+		t.Errorf("wrong token: status = %d, want 401", rec.Code)
+	}
+	if rec := postLogs(t, h, "/logs", "", `{"msg":"x"}`); rec.Code != http.StatusUnauthorized {
+		t.Errorf("no token: status = %d, want 401", rec.Code)
+	}
+	if vl.hits != 0 {
+		t.Errorf("unauthorized calls must not forward, hits = %d", vl.hits)
+	}
+}
+
+func TestLogRelayDisabledWithoutProvisionToken(t *testing.T) {
+	vl := newVLStub(t, http.StatusNoContent)
+	h := newTestServerLogs(t, &fakeNB{}, "local", "", vl.srv.URL).Router()
+	if rec := postLogs(t, h, "/logs", "anything", `{"msg":"x"}`); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want 503 when no token configured", rec.Code)
+	}
+	if vl.hits != 0 {
+		t.Errorf("disabled relay must not forward, hits = %d", vl.hits)
+	}
+}
+
+func TestLogRelayDisabledWithoutVLInsertURL(t *testing.T) {
+	h := newTestServerLogs(t, &fakeNB{}, "local", "prov-secret", "").Router()
+	if rec := postLogs(t, h, "/logs", "prov-secret", `{"msg":"x"}`); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want 503 when BOOTAPI_VLINSERT_URL is empty", rec.Code)
+	}
+}
+
+func TestLogRelayEmptyBody(t *testing.T) {
+	vl := newVLStub(t, http.StatusNoContent)
+	h := newTestServerLogs(t, &fakeNB{}, "local", "prov-secret", vl.srv.URL).Router()
+	if rec := postLogs(t, h, "/logs", "prov-secret", "\n  \n"); rec.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400 for an empty batch", rec.Code)
+	}
+	if vl.hits != 0 {
+		t.Errorf("empty batch must not forward, hits = %d", vl.hits)
+	}
+}
+
+func TestLogRelayOversizedBody(t *testing.T) {
+	vl := newVLStub(t, http.StatusNoContent)
+	h := newTestServerLogs(t, &fakeNB{}, "local", "prov-secret", vl.srv.URL).Router()
+	big := strings.Repeat("x", maxLogBody+1)
+	if rec := postLogs(t, h, "/logs", "prov-secret", big); rec.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400 for an oversized batch", rec.Code)
+	}
+	if vl.hits != 0 {
+		t.Errorf("oversized batch must not forward, hits = %d", vl.hits)
+	}
+}
+
+func TestLogRelayVLInsertFailureStillAccepts(t *testing.T) {
+	vl := newVLStub(t, http.StatusInternalServerError)
+	srv := newTestServerLogs(t, &fakeNB{}, "local", "prov-secret", vl.srv.URL)
+	h := srv.Router()
+
+	// A dead log sink must never block an install.
+	if rec := postLogs(t, h, "/logs", "prov-secret", `{"msg":"x"}`+"\n"); rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202 even when vlinsert fails", rec.Code)
+	}
+	body := do(t, h, "/metrics").Body.String()
+	if !strings.Contains(body, `bootapi_log_relay_total{result="error"} 1`) {
+		t.Error("error result not counted")
+	}
+	if strings.Contains(body, "bootapi_log_relay_lines_total 1") {
+		t.Error("dropped lines must not be counted as relayed")
+	}
+}
+
+func TestLogRelayLineCountMetric(t *testing.T) {
+	vl := newVLStub(t, http.StatusNoContent)
+	srv := newTestServerLogs(t, &fakeNB{}, "local", "prov-secret", vl.srv.URL)
+	h := srv.Router()
+
+	batch := `{"msg":"a"}` + "\n" + `{"msg":"b"}` + "\n" + `{"msg":"c"}` + "\n"
+	if rec := postLogs(t, h, "/logs", "prov-secret", batch); rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	body := do(t, h, "/metrics").Body.String()
+	for _, want := range []string{
+		`bootapi_log_relay_total{result="ok"} 1`,
+		"bootapi_log_relay_lines_total 3",
+		`bootapi_http_requests_total{endpoint="logs",status="2xx"} 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("metrics missing %q", want)
 		}
 	}
 }

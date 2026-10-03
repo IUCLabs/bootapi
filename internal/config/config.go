@@ -79,6 +79,15 @@ type Config struct {
 	// endpoint (fail closed). Prefer ProvisionTokenFile in k8s.
 	ProvisionToken string
 
+	// VLInsertURL is the VictoriaLogs vlinsert base that POST /logs relays
+	// installer logs to. Empty disables the endpoint (it then 503s): a host
+	// being installed has no vlagent and no credentials for the HTTPS ingest,
+	// so bootapi relays for it.
+	VLInsertURL string
+	// VLInsertTimeout bounds the single best-effort forward attempt. Short on
+	// purpose — an install must not wait on the log sink.
+	VLInsertTimeout time.Duration
+
 	// PuppetServer / PuppetCAServer are baked into kickstart %post so the
 	// freshly-installed host checks in to the k8s puppetserver.
 	PuppetServer   string
@@ -117,6 +126,16 @@ func Load() (*Config, error) {
 	gitInterval, err := time.ParseDuration(getenv("BOOTAPI_TEMPLATE_GIT_INTERVAL", "3m"))
 	if err != nil {
 		return nil, fmt.Errorf("invalid BOOTAPI_TEMPLATE_GIT_INTERVAL: %w", err)
+	}
+	vlTimeout, err := time.ParseDuration(getenv("BOOTAPI_VLINSERT_TIMEOUT", "5s"))
+	if err != nil {
+		return nil, fmt.Errorf("invalid BOOTAPI_VLINSERT_TIMEOUT: %w", err)
+	}
+	// Unlike the other URLs, an explicitly EMPTY value is meaningful here: it
+	// disables the log relay, so LookupEnv rather than getenv.
+	vlURL, ok := os.LookupEnv("BOOTAPI_VLINSERT_URL")
+	if !ok {
+		vlURL = "http://vlinsert-logs.logging.svc.cluster.local:9481"
 	}
 
 	token, err := readSecret("BOOTAPI_NETBOX_TOKEN")
@@ -169,6 +188,8 @@ func Load() (*Config, error) {
 		ArtifactBaseURL:     strings.TrimRight(getenv("BOOTAPI_ARTIFACT_BASE_URL", "https://artifactapi.k8s.syd1.au.unkin.net/api/v1/remote"), "/"),
 		BootBaseURL:         strings.TrimRight(os.Getenv("BOOTAPI_BOOT_BASE_URL"), "/"),
 		ProvisionToken:      provToken,
+		VLInsertURL:         strings.TrimRight(vlURL, "/"),
+		VLInsertTimeout:     vlTimeout,
 		PuppetServer:        getenv("BOOTAPI_PUPPET_SERVER", "puppet.k8s.syd1.au.unkin.net"),
 		PuppetCAServer:      getenv("BOOTAPI_PUPPET_CA_SERVER", "puppetca.k8s.syd1.au.unkin.net"),
 		PuppetCAURL:         getenv("BOOTAPI_PUPPET_CA_URL", "puppetca.k8s.syd1.au.unkin.net"),
