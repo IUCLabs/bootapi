@@ -2,7 +2,5 @@ defaultBaseImage: gcr.io/distroless/static-debian12:nonroot
 builds:
   - id: bootapi
     main: ./cmd/bootapi
-    env:
-      - CGO_ENABLED=0
     ldflags:
       - -s -w -X main.version={{.Env.VERSION}}
