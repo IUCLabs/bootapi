@@ -7,8 +7,9 @@ on:
 permissions: {}
 
 jobs:
-  # raw binaries + signed checksums on the GitHub release
+  # raw binaries + signed checksums on the GitHub release, published only once the image is pushed
   release:
+    needs: image
     uses: IUCLabs/workflows/.github/workflows/release-goreleaser.yml@v0.2.0
     permissions:
       contents: write
