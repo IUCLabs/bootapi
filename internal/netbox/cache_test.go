@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"git.unkin.net/unkin/bootapi/internal/model"
+	"github.com/IUCLabs/bootapi/internal/model"
 )
 
 // countingResolver records how many times the underlying resolver is hit.

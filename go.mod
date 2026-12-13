@@ -1,4 +1,4 @@
-module git.unkin.net/unkin/bootapi
+module github.com/IUCLabs/bootapi
 
 go 1.25
 

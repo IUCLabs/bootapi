@@ -29,7 +29,7 @@ import (
 	"testing/fstest"
 	"time"
 
-	"git.unkin.net/unkin/bootapi/internal/render"
+	"github.com/IUCLabs/bootapi/internal/render"
 )
 
 // maxArchiveBytes caps the downloaded tarball. The templates repo is a handful

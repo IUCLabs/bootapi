@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"git.unkin.net/unkin/bootapi/internal/model"
-	"git.unkin.net/unkin/bootapi/templates"
+	"github.com/IUCLabs/bootapi/internal/model"
+	"github.com/IUCLabs/bootapi/templates"
 )
 
 const artifactBase = "https://artifactapi.example.net/api/v1/remote"

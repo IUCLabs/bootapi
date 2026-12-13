@@ -1,6 +1,6 @@
 .PHONY: build test test-race lint fmt vet docker run clean tidy check-go release-binaries patch minor major
 
-MODULE  := git.unkin.net/unkin/bootapi
+MODULE  := github.com/IUCLabs/bootapi
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "0.0.0-dev")
 DIST    := dist
 OS      ?= $(shell go env GOOS)

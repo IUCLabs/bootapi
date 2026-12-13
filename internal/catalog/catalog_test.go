@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.unkin.net/unkin/bootapi/internal/model"
+	"github.com/IUCLabs/bootapi/internal/model"
 )
 
 const almaYAML = `
