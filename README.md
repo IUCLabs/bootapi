@@ -76,9 +76,11 @@ make lint        # golangci-lint (v2) if installed, else go vet
 make run         # build + run
 ```
 
-CI (Woodpecker): `pre-commit`, `golangci-lint v2` + `go test -race`, and a
-docker build on PRs; on a `v*` tag, a container image push and a Gitea binary
-release. Cut a release with `make patch|minor|major` (tags + pushes).
+CI (GitHub Actions, [IUCLabs/workflows](https://github.com/IUCLabs/workflows)):
+`pre-commit`, `golangci-lint v2` + `go test -race`, a ko image build and a
+goreleaser snapshot on PRs; on a `v*` tag, `ghcr.io/iuclabs/bootapi` and a
+GitHub release with the binaries. Cut a release with `make patch|minor|major`
+(drafts the release, pushes the tag).
 
 ## Layout
 

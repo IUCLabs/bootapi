@@ -10,8 +10,8 @@ Secrets Operator (VSO).
 
 ## Container image
 
-`git.unkin.net/unkin/bootapi:<tag>` (built + pushed by `.woodpecker/docker.yaml`
-on a `v*` tag). Also mirror to the artifactapi local docker registry if desired.
+`ghcr.io/iuclabs/bootapi:<tag>` (ko-built and pushed by
+`.github/workflows/release.yml` on a `v*` tag).
 
 ## Kubernetes wiring (argocd-apps follow-up)
 
