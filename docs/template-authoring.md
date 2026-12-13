@@ -14,7 +14,7 @@ bootapi ships an embedded default set and lets you override or extend it.
   parse failure keeps the **last-good** set and is only logged + counted
   (`bootapi_template_sync_failures_total`), so a bad push can't take bootapi
   down. If the repo is unreachable at startup, bootapi runs on the embedded
-  defaults. The repo is `unkin/bootapi-templates` (seeded from these embedded
+  defaults. The repo is [`IUCLabs/bootapi-templates`](https://github.com/IUCLabs/bootapi-templates) (seeded from these embedded
   files) and has its own CI validating templates + catalog.
 - **Override directory**: `BOOTAPI_TEMPLATE_DIR` (a ConfigMap mount), used only
   when no git URL is set. Files there override embedded ones by base name.
