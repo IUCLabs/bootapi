@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"git.unkin.net/unkin/bootapi/internal/model"
+	"github.com/IUCLabs/bootapi/internal/model"
 )
 
 // ErrNotFound is returned when NetBox has no device matching the query. The

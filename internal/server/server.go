@@ -21,9 +21,9 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
-	"git.unkin.net/unkin/bootapi/internal/model"
-	"git.unkin.net/unkin/bootapi/internal/netbox"
-	"git.unkin.net/unkin/bootapi/internal/render"
+	"github.com/IUCLabs/bootapi/internal/model"
+	"github.com/IUCLabs/bootapi/internal/netbox"
+	"github.com/IUCLabs/bootapi/internal/render"
 )
 
 // Server wires the NetBox API and template engine into HTTP handlers.

@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"git.unkin.net/unkin/bootapi/internal/model"
-	"git.unkin.net/unkin/bootapi/internal/netbox"
-	"git.unkin.net/unkin/bootapi/internal/render"
-	"git.unkin.net/unkin/bootapi/templates"
+	"github.com/IUCLabs/bootapi/internal/model"
+	"github.com/IUCLabs/bootapi/internal/netbox"
+	"github.com/IUCLabs/bootapi/internal/render"
+	"github.com/IUCLabs/bootapi/templates"
 )
 
 // fakeNB is a canned netbox.API (reads + pxe_enabled write) for handler tests.

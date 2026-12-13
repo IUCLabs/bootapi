@@ -14,8 +14,8 @@ import (
 	"sync/atomic"
 	"text/template"
 
-	"git.unkin.net/unkin/bootapi/internal/catalog"
-	"git.unkin.net/unkin/bootapi/internal/model"
+	"github.com/IUCLabs/bootapi/internal/catalog"
+	"github.com/IUCLabs/bootapi/internal/model"
 )
 
 // Data is the exact, documented value passed to every kickstart/iPXE template.

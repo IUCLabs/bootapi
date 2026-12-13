@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"git.unkin.net/unkin/bootapi/internal/model"
-	"git.unkin.net/unkin/bootapi/internal/render"
-	"git.unkin.net/unkin/bootapi/templates"
+	"github.com/IUCLabs/bootapi/internal/model"
+	"github.com/IUCLabs/bootapi/internal/render"
+	"github.com/IUCLabs/bootapi/templates"
 )
 
 // archive builds a gzipped tar shaped like Gitea's: every entry under a single

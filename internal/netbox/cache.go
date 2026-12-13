@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"git.unkin.net/unkin/bootapi/internal/model"
+	"github.com/IUCLabs/bootapi/internal/model"
 )
 
 // Cache wraps a Resolver with a short-TTL in-memory cache. PXE boots come in

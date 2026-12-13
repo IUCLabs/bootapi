@@ -11,12 +11,12 @@ import (
 	"os/signal"
 	"syscall"
 
-	"git.unkin.net/unkin/bootapi/internal/config"
-	"git.unkin.net/unkin/bootapi/internal/gitsync"
-	"git.unkin.net/unkin/bootapi/internal/netbox"
-	"git.unkin.net/unkin/bootapi/internal/render"
-	"git.unkin.net/unkin/bootapi/internal/server"
-	"git.unkin.net/unkin/bootapi/templates"
+	"github.com/IUCLabs/bootapi/internal/config"
+	"github.com/IUCLabs/bootapi/internal/gitsync"
+	"github.com/IUCLabs/bootapi/internal/netbox"
+	"github.com/IUCLabs/bootapi/internal/render"
+	"github.com/IUCLabs/bootapi/internal/server"
+	"github.com/IUCLabs/bootapi/templates"
 )
 
 var version = "dev"
