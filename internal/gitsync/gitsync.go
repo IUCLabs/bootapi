@@ -1,5 +1,5 @@
 // Package gitsync keeps bootapi's template Set in step with the templates repo.
-// It fetches the repo's branch tarball over plain HTTP (Gitea's
+// It fetches the repo's branch tarball over plain HTTP (GitHub's and Gitea's
 // /archive/<branch>.tar.gz) every interval (default 3m, like argocd), holds the
 // template files in memory, and atomically swaps the Engine's active Set when
 // the content changes. A parse failure keeps the last-good Set and is only
@@ -42,9 +42,9 @@ const maxFileBytes = 1 << 20
 
 // Options configures the syncer.
 type Options struct {
-	URL      string // repo URL, e.g. https://git.unkin.net/unkin/bootapi-templates.git
+	URL      string // repo URL, e.g. https://github.com/IUCLabs/bootapi-templates.git
 	Branch   string
-	Token    string // optional; sent as a Gitea token header for a private repo
+	Token    string // optional; sent as an "Authorization: token" header for a private repo
 	Interval time.Duration
 	Client   *http.Client // optional; defaults to a 30s-timeout client
 }
@@ -163,7 +163,8 @@ func (s *Syncer) pollOnce(ctx context.Context) {
 // fetch downloads the branch tarball and extracts it into an in-memory FS. The
 // digest is taken over the extracted tree (not the gzip bytes) so a
 // re-compressed but identical archive is not treated as a change. commit is the
-// source commit Gitea advertises in its immutable Link header, for logging only.
+// source commit git archive records in the pax global header, for logging only.
+// GitHub answers with a redirect to codeload, which the client follows.
 func (s *Syncer) fetch(ctx context.Context) (fs.FS, string, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.opt.ArchiveURL(), nil)
 	if err != nil {
@@ -181,36 +182,42 @@ func (s *Syncer) fetch(ctx context.Context) (fs.FS, string, string, error) {
 		return nil, "", "", fmt.Errorf("GET %s: %s", s.opt.ArchiveURL(), resp.Status)
 	}
 
-	tree, err := extract(io.LimitReader(resp.Body, maxArchiveBytes))
+	tree, commit, err := extract(io.LimitReader(resp.Body, maxArchiveBytes))
 	if err != nil {
 		return nil, "", "", err
 	}
 	if len(tree) == 0 {
 		return nil, "", "", fmt.Errorf("archive contained no files")
 	}
-	return tree, digest(tree), commitFromLink(resp.Header.Get("Link")), nil
+	return tree, digest(tree), commit, nil
 }
 
 // extract reads a gzipped tar and returns its regular files keyed by path with
-// the archive's single top-level directory stripped (Gitea prefixes every entry
-// with "<repo>/"). Entries that would escape the tree are skipped rather than
-// trusted: the archive is a network input.
-func extract(r io.Reader) (fstest.MapFS, error) {
+// the archive's single top-level directory stripped (GitHub prefixes every
+// entry with "<repo>-<branch>/", Gitea with "<repo>/"), plus the commit from the
+// pax global header comment. Entries that would escape the tree are skipped
+// rather than trusted: the archive is a network input.
+func extract(r io.Reader) (fstest.MapFS, string, error) {
 	gz, err := gzip.NewReader(r)
 	if err != nil {
-		return nil, fmt.Errorf("gzip: %w", err)
+		return nil, "", fmt.Errorf("gzip: %w", err)
 	}
 	defer func() { _ = gz.Close() }()
 
 	out := fstest.MapFS{}
+	commit := ""
 	tr := tar.NewReader(gz)
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
-			return out, nil
+			return out, commit, nil
 		}
 		if err != nil {
-			return nil, fmt.Errorf("tar: %w", err)
+			return nil, "", fmt.Errorf("tar: %w", err)
+		}
+		if h.Typeflag == tar.TypeXGlobalHeader {
+			commit = h.PAXRecords["comment"]
+			continue
 		}
 		if h.Typeflag != tar.TypeReg {
 			continue
@@ -221,7 +228,7 @@ func extract(r io.Reader) (fstest.MapFS, error) {
 		}
 		b, err := io.ReadAll(io.LimitReader(tr, maxFileBytes))
 		if err != nil {
-			return nil, fmt.Errorf("tar %s: %w", h.Name, err)
+			return nil, "", fmt.Errorf("tar %s: %w", h.Name, err)
 		}
 		out[name] = &fstest.MapFile{Data: b, Mode: 0o444}
 	}
@@ -254,15 +261,4 @@ func digest(tree fstest.MapFS) string {
 		_, _ = h.Write(tree[n].Data)
 	}
 	return hex.EncodeToString(h.Sum(nil))[:16]
-}
-
-// commitFromLink pulls the commit SHA out of Gitea's immutable-archive Link
-// header: <.../archive/<sha>.tar.gz?rev=<sha>>; rel="immutable".
-func commitFromLink(link string) string {
-	_, rev, ok := strings.Cut(link, "rev=")
-	if !ok {
-		return ""
-	}
-	sha, _, _ := strings.Cut(rev, ">")
-	return strings.TrimSpace(sha)
 }

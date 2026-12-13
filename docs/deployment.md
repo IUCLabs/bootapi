@@ -34,7 +34,7 @@ Create `apps/base/bootapi/` following the argocd-apps `AGENTS.md` pattern:
      (the successor to Cobbler's eyaml `default_password_crypted`).
    - `ssh_authorized_keys` — optional, newline-separated.
 4. **Templates**: prefer git-sync — set `BOOTAPI_TEMPLATE_GIT_URL` to
-   `https://git.unkin.net/unkin/bootapi-templates.git` (public; no token needed)
+   `https://github.com/IUCLabs/bootapi-templates.git` (public; no token needed)
    and bootapi pulls it every `BOOTAPI_TEMPLATE_GIT_INTERVAL` (default 3m). No
    ConfigMap or pod restart is needed to change templates — merge to the repo's
    `main` and bootapi reloads within the interval (last-good kept on a bad push).
@@ -71,7 +71,7 @@ you install the internal CA early in `%post`, you may set
 
 ### Cross-repo dependencies (per estate conventions)
 
-- **terraform-git**: `unkin/bootapi-templates` repo (this PR's sibling) holds the
+- **terraform-git**: [`IUCLabs/bootapi-templates`](https://github.com/IUCLabs/bootapi-templates) holds the
   live template set + distro catalog + validation CI.
 - **terraform-vault**: add the k8s auth role + kv policy granting the `bootapi`
   namespace read on `kv/kubernetes/namespace/bootapi/default/*`.

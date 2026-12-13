@@ -17,18 +17,24 @@ import (
 	"github.com/IUCLabs/bootapi/templates"
 )
 
-// archive builds a gzipped tar shaped like Gitea's: every entry under a single
-// "<repo>/" root, plus the directory entries Gitea includes.
+const testCommit = "12dcfc60b4a71b898d10862c755e5370f8277c94"
+
+// archive builds a gzipped tar shaped like GitHub's (git archive): a pax global
+// header carrying the commit, then every entry under a single
+// "<repo>-<branch>/" root with its directory entry.
 func archive(t *testing.T, files map[string]string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
-	if err := tw.WriteHeader(&tar.Header{Name: "bootapi-templates/", Typeflag: tar.TypeDir, Mode: 0o755}); err != nil {
+	if err := tw.WriteHeader(&tar.Header{Name: "pax_global_header", Typeflag: tar.TypeXGlobalHeader, PAXRecords: map[string]string{"comment": testCommit}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.WriteHeader(&tar.Header{Name: "bootapi-templates-main/", Typeflag: tar.TypeDir, Mode: 0o755}); err != nil {
 		t.Fatal(err)
 	}
 	for name, body := range files {
-		h := &tar.Header{Name: "bootapi-templates/" + name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(body))}
+		h := &tar.Header{Name: "bootapi-templates-main/" + name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(body))}
 		if err := tw.WriteHeader(h); err != nil {
 			t.Fatal(err)
 		}
@@ -45,7 +51,8 @@ func archive(t *testing.T, files map[string]string) []byte {
 	return buf.Bytes()
 }
 
-// repo serves a mutable archive at Gitea's /archive path and counts requests.
+// repo mimics GitHub: /archive/<branch>.tar.gz redirects to a codeload-style
+// path that serves a mutable archive and counts requests.
 type repo struct {
 	t       *testing.T
 	srv     *httptest.Server
@@ -60,13 +67,15 @@ func newRepo(t *testing.T, files map[string]string) *repo {
 	r.body.Store(archive(t, files))
 	r.status.Store(http.StatusOK)
 	mux := http.NewServeMux()
-	mux.HandleFunc("/unkin/bootapi-templates/archive/main.tar.gz", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("/IUCLabs/bootapi-templates/archive/main.tar.gz", func(w http.ResponseWriter, req *http.Request) {
+		http.Redirect(w, req, "/codeload/IUCLabs/bootapi-templates/tar.gz/refs/heads/main", http.StatusFound)
+	})
+	mux.HandleFunc("/codeload/IUCLabs/bootapi-templates/tar.gz/refs/heads/main", func(w http.ResponseWriter, _ *http.Request) {
 		r.fetches.Add(1)
 		if code := int(r.status.Load()); code != http.StatusOK {
 			w.WriteHeader(code)
 			return
 		}
-		w.Header().Set("Link", `<https://git.example.net/api/v1/repos/unkin/bootapi-templates/archive/abc123.tar.gz?rev=abc123>; rel="immutable"`)
 		_, _ = w.Write(r.body.Load().([]byte))
 	})
 	r.srv = httptest.NewServer(mux)
@@ -74,7 +83,7 @@ func newRepo(t *testing.T, files map[string]string) *repo {
 	return r
 }
 
-func (r *repo) url() string                  { return r.srv.URL + "/unkin/bootapi-templates.git" }
+func (r *repo) url() string                  { return r.srv.URL + "/IUCLabs/bootapi-templates.git" }
 func (r *repo) push(files map[string]string) { r.body.Store(archive(r.t, files)) }
 func ks(body string) map[string]string       { return map[string]string{"almalinux9.ks.tmpl": body} }
 
@@ -106,9 +115,9 @@ func renderKS(t *testing.T, e *render.Engine) string {
 
 func TestArchiveURL(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
-		{"https://git.unkin.net/unkin/bootapi-templates.git", "https://git.unkin.net/unkin/bootapi-templates/archive/main.tar.gz"},
-		{"https://git.unkin.net/unkin/bootapi-templates", "https://git.unkin.net/unkin/bootapi-templates/archive/main.tar.gz"},
-		{"https://git.unkin.net/unkin/bootapi-templates/", "https://git.unkin.net/unkin/bootapi-templates/archive/main.tar.gz"},
+		{"https://github.com/IUCLabs/bootapi-templates.git", "https://github.com/IUCLabs/bootapi-templates/archive/main.tar.gz"},
+		{"https://github.com/IUCLabs/bootapi-templates", "https://github.com/IUCLabs/bootapi-templates/archive/main.tar.gz"},
+		{"https://github.com/IUCLabs/bootapi-templates/", "https://github.com/IUCLabs/bootapi-templates/archive/main.tar.gz"},
 	} {
 		if got := (Options{URL: tc.in, Branch: "main"}).ArchiveURL(); got != tc.want {
 			t.Errorf("ArchiveURL(%q) = %q, want %q", tc.in, got, tc.want)
@@ -202,7 +211,7 @@ func TestBootstrapDegradesToEmbedded(t *testing.T) {
 }
 
 func TestExtractStripsRootAndSkipsEscapes(t *testing.T) {
-	tree, err := extract(bytes.NewReader(archive(t, map[string]string{
+	tree, commit, err := extract(bytes.NewReader(archive(t, map[string]string{
 		"catalog/almalinux9.yaml": "name: almalinux9\n",
 		"../escape.ks.tmpl":       "nope\n",
 	})))
@@ -212,20 +221,30 @@ func TestExtractStripsRootAndSkipsEscapes(t *testing.T) {
 	if _, ok := tree["catalog/almalinux9.yaml"]; !ok {
 		t.Errorf("root not stripped; got keys %v", keys(tree))
 	}
+	if len(tree) != 1 {
+		t.Errorf("tree = %v, want only catalog/almalinux9.yaml (pax header must not become a file)", keys(tree))
+	}
 	for k := range tree {
 		if strings.Contains(k, "escape") {
 			t.Errorf("traversal entry was kept: %q", k)
 		}
 	}
+	if commit != testCommit {
+		t.Errorf("commit = %q, want %q from the pax global header", commit, testCommit)
+	}
 }
 
-func TestCommitFromLink(t *testing.T) {
-	link := `<https://git.unkin.net/api/v1/repos/unkin/bootapi-templates/archive/5df1894.tar.gz?rev=5df1894>; rel="immutable"`
-	if got := commitFromLink(link); got != "5df1894" {
-		t.Errorf("commitFromLink = %q, want 5df1894", got)
+func TestFetchFollowsArchiveRedirect(t *testing.T) {
+	r := newRepo(t, ks("SYNC-V1 {{ .Hostname }}\n"))
+	_, _, commit, err := syncer(t, r).fetch(context.Background())
+	if err != nil {
+		t.Fatalf("fetch: %v", err)
 	}
-	if got := commitFromLink(""); got != "" {
-		t.Errorf("commitFromLink(\"\") = %q, want empty", got)
+	if commit != testCommit {
+		t.Errorf("commit = %q, want %q", commit, testCommit)
+	}
+	if r.fetches.Load() != 1 {
+		t.Errorf("codeload fetches = %d, want 1", r.fetches.Load())
 	}
 }
 
