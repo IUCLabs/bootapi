@@ -10,8 +10,8 @@ Secrets Operator (VSO).
 
 ## Container image
 
-`git.unkin.net/unkin/bootapi:<tag>` (built + pushed by `.woodpecker/docker.yaml`
-on a `v*` tag). Also mirror to the artifactapi local docker registry if desired.
+`ghcr.io/iuclabs/bootapi:<tag>` (ko-built and pushed by
+`.github/workflows/release.yml` on a `v*` tag).
 
 ## Kubernetes wiring (argocd-apps follow-up)
 
@@ -73,8 +73,6 @@ you install the internal CA early in `%post`, you may set
 
 - **terraform-git**: `unkin/bootapi-templates` repo (this PR's sibling) holds the
   live template set + distro catalog + validation CI.
-- **argocd-apps**: add a `serviceaccount_*` under `apps/base/woodpecker/` if the
-  bootapi pipelines need a dedicated SA (they use `default` today).
 - **terraform-vault**: add the k8s auth role + kv policy granting the `bootapi`
   namespace read on `kv/kubernetes/namespace/bootapi/default/*`.
 - **terraform-netbox**: create the `bootapi` NetBox token (read + write on the

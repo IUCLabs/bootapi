@@ -1,0 +1,27 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  # raw binaries + signed checksums on the GitHub release, published only once the image is pushed
+  release:
+    needs: image
+    uses: IUCLabs/workflows/.github/workflows/release-goreleaser.yml@v0.2.0
+    permissions:
+      contents: write
+      id-token: write
+      packages: write
+    with:
+      image: false
+      vault_role: release-shared
+
+  # ghcr.io/iuclabs/bootapi: the shared workflow names the image after the repo
+  image:
+    uses: IUCLabs/workflows/.github/workflows/release-go-image.yml@v0.2.0
+    permissions:
+      contents: read
+      packages: write

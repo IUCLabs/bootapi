@@ -23,8 +23,8 @@ test: check-go
 test-race: check-go
 	go test -race -count=1 ./...
 
-# golangci-lint v2 runs in CI via the golangci/golangci-lint container; locally
-# `make vet` is the quick check and `make lint` runs golangci-lint if present.
+# golangci-lint v2 runs in CI; locally `make vet` is the quick check and
+# `make lint` runs golangci-lint if present.
 vet: check-go
 	go vet ./...
 
@@ -34,22 +34,16 @@ lint: check-go
 fmt: check-go
 	gofmt -w .
 
+# Same ko build as the release image, loaded into the local Docker daemon.
 docker:
-	docker build -t bootapi:$(VERSION) .
+	VERSION=$(VERSION) KO_DOCKER_REPO=ko.local GOTOOLCHAIN=auto go run github.com/google/ko@v0.19.1 build --bare ./cmd/bootapi
 
 run: build
 	./bin/bootapi
 
-# Cross-compiled binaries attached to the Gitea release (mirrors node-lookup).
+# The release binaries goreleaser builds, into dist/, without publishing.
 release-binaries: check-go
-	@mkdir -p $(DIST)
-	@for osarch in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
-		os=$${osarch%/*}; arch=$${osarch#*/}; \
-		echo "building bootapi-$$os-$$arch"; \
-		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch \
-			go build -ldflags="-s -w -X main.version=$(VERSION)" \
-			-o "$(DIST)/bootapi-$$os-$$arch" ./cmd/bootapi; \
-	done
+	GOTOOLCHAIN=auto go run github.com/goreleaser/goreleaser/v2@v2.20.2 release --snapshot --clean --skip=sign
 
 clean:
 	rm -rf bin/ $(DIST)/
@@ -57,21 +51,20 @@ clean:
 tidy:
 	go mod tidy
 
-# --- version bump: tag + push triggers the release pipeline ---
-_LATEST := $(shell git tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$$' | head -1)
-_BASE   := $(if $(_LATEST),$(_LATEST),v0.0.0)
-_MAJ    := $(shell echo $(_BASE) | sed 's/^v//' | cut -d. -f1)
-_MIN    := $(shell echo $(_BASE) | sed 's/^v//' | cut -d. -f2)
-_PAT    := $(shell echo $(_BASE) | sed 's/^v//' | cut -d. -f3)
+DEFAULT_BRANCH ?= main
 
-patch:
-	@NEW=v$(_MAJ).$(_MIN).$(shell expr $(_PAT) + 1); \
-	git tag $$NEW && echo "Tagged $$NEW" && git push origin $$NEW
-
-minor:
-	@NEW=v$(_MAJ).$(shell expr $(_MIN) + 1).0; \
-	git tag $$NEW && echo "Tagged $$NEW" && git push origin $$NEW
-
-major:
-	@NEW=v$(shell expr $(_MAJ) + 1).0.0; \
-	git tag $$NEW && echo "Tagged $$NEW" && git push origin $$NEW
+# Draft the release with generated notes, then push the tag; the release
+# workflow attaches assets to the draft and publishes it.
+patch minor major:
+	@git fetch --quiet --tags origin $(DEFAULT_BRANCH)
+	@test "$$(git branch --show-current)" = "$(DEFAULT_BRANCH)" || { echo "ERROR: not on $(DEFAULT_BRANCH)"; exit 1; }
+	@test -z "$$(git status --porcelain)" || { echo "ERROR: working tree not clean"; exit 1; }
+	@test "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/$(DEFAULT_BRANCH))" || { echo "ERROR: HEAD is not origin/$(DEFAULT_BRANCH)"; exit 1; }
+	@LATEST=$$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$$' | head -1); \
+	NEW=$$(echo "$${LATEST:-v0.0.0}" | sed 's/^v//' | awk -F. -v b=$@ '{ \
+		if (b == "major") print "v" ($$1+1) ".0.0"; \
+		else if (b == "minor") print "v" $$1 "." ($$2+1) ".0"; \
+		else print "v" $$1 "." $$2 "." ($$3+1) }'); \
+	SHA=$$(git rev-parse HEAD); \
+	gh release create "$$NEW" --draft --target "$$SHA" --generate-notes --title "$$NEW" || exit 1; \
+	git push origin "$$SHA:refs/tags/$$NEW" || { gh release delete "$$NEW" --yes; exit 1; }
