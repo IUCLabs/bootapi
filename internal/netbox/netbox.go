@@ -11,9 +11,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -297,8 +299,37 @@ func sortPrimaryFirst(ifaces []model.Interface) {
 // SetPXEEnabled PATCHes the device's pxe_enabled custom field. This is the only
 // write bootapi performs; the NetBox token therefore needs write scope on the
 // device custom field (see docs/security.md).
+//
+// pxe_enabled is a text field holding "true"/"false", but it was a boolean
+// field before, and each field type rejects the other encoding with HTTP 400.
+// The string is written first; on a 400 the JSON boolean is tried, so the
+// write succeeds whichever type NetBox holds. Any other failure, or both
+// encodings rejected, is returned.
 func (c *Client) SetPXEEnabled(ctx context.Context, deviceID int, enabled bool) error {
-	body := map[string]any{"custom_fields": map[string]any{"pxe_enabled": enabled}}
+	err := c.patchPXEEnabled(ctx, deviceID, strconv.FormatBool(enabled))
+	var strErr *badRequestError
+	if !errors.As(err, &strErr) {
+		return err
+	}
+	if boolErr := c.patchPXEEnabled(ctx, deviceID, enabled); boolErr != nil {
+		return fmt.Errorf("netbox patch device %d pxe_enabled: string rejected (%v), boolean rejected: %w", deviceID, strErr, boolErr)
+	}
+	return nil
+}
+
+// badRequestError is NetBox's HTTP 400, raised when a custom field value does
+// not match the field's type.
+type badRequestError struct {
+	deviceID int
+	body     string
+}
+
+func (e *badRequestError) Error() string {
+	return fmt.Sprintf("netbox patch device %d: HTTP 400: %s", e.deviceID, e.body)
+}
+
+func (c *Client) patchPXEEnabled(ctx context.Context, deviceID int, value any) error {
+	body := map[string]any{"custom_fields": map[string]any{"pxe_enabled": value}}
 	b, err := json.Marshal(body)
 	if err != nil {
 		return err
@@ -318,13 +349,17 @@ func (c *Client) SetPXEEnabled(ctx context.Context, deviceID int, enabled bool) 
 		return fmt.Errorf("netbox patch device %d: %w", deviceID, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode == http.StatusNotFound {
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return nil
+	case http.StatusNotFound:
 		return ErrNotFound
-	}
-	if resp.StatusCode != http.StatusOK {
+	case http.StatusBadRequest:
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return &badRequestError{deviceID: deviceID, body: strings.TrimSpace(string(msg))}
+	default:
 		return fmt.Errorf("netbox patch device %d: HTTP %d", deviceID, resp.StatusCode)
 	}
-	return nil
 }
 
 // get performs a GET against the NetBox API and decodes the JSON body into out.
@@ -442,8 +477,9 @@ func cfString(cf map[string]any, key string) string {
 	return ""
 }
 
-// cfBool reads a boolean custom field. Returns nil when the field is absent or
-// null so callers can distinguish "unset" from "false".
+// cfBool reads a custom field stored as a JSON boolean or as a "true"/"false"
+// string. Returns nil when the field is absent, null or unparseable so callers
+// can distinguish "unset" from "false".
 func cfBool(cf map[string]any, key string) *bool {
 	if cf == nil {
 		return nil

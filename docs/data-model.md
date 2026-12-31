@@ -72,7 +72,7 @@ All are optional; sensible fallbacks apply.
 | `gateway` | device / IP address | text | default gateway (IP-level wins) |
 | `nameservers` | device | text | comma-separated resolvers; overrides `BOOTAPI_NAMESERVERS` |
 | `provision_template` | device | text | force a specific catalog entry / template name |
-| `pxe_enabled` | device | boolean | gate network install (Cobbler's `netboot_enabled`). Unset ⇒ treated as enabled. Set `false` (or let the callback clear it) to boot local disk instead of re-installing. |
+| `pxe_enabled` | device | text (`"true"`/`"false"`) | gate network install (Cobbler's `netboot_enabled`). Unset ⇒ treated as enabled. Set `false` (or let the callback clear it) to boot local disk instead of re-installing. A boolean field is still read, and the callback writes whichever encoding the field accepts. |
 
 ## Distro selection and the catalog
 

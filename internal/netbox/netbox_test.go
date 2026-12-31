@@ -2,9 +2,11 @@ package netbox
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -210,6 +212,91 @@ func TestSetPXEEnabled(t *testing.T) {
 	}
 }
 
+// pxeFieldNetBox fakes NetBox's custom-field validation for a PATCH on device
+// 12: fieldType "text" rejects a JSON boolean and "boolean" rejects a string,
+// each with a 400, as NetBox's CustomField.validate does; "" means the field
+// does not exist, so every value is rejected. status overrides the response.
+func pxeFieldNetBox(t *testing.T, fieldType string, status int) (*httptest.Server, *[]any) {
+	t.Helper()
+	var sent []any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPatch || r.URL.Path != "/api/dcim/devices/12/" {
+			http.NotFound(w, r)
+			return
+		}
+		var body struct {
+			CustomFields map[string]any `json:"custom_fields"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode PATCH body: %v", err)
+		}
+		v := body.CustomFields["pxe_enabled"]
+		sent = append(sent, v)
+		if status != 0 {
+			w.WriteHeader(status)
+			return
+		}
+		_, isStr := v.(string)
+		_, isBool := v.(bool)
+		if (fieldType == "text" && isStr) || (fieldType == "boolean" && isBool) {
+			writeJSON(w, `{"id":12,"name":"web01"}`)
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, `{"__all__":["Invalid value for custom field 'pxe_enabled'"]}`)
+	}))
+	return srv, &sent
+}
+
+func TestSetPXEEnabledEncoding(t *testing.T) {
+	cases := []struct {
+		name      string
+		fieldType string
+		status    int
+		enabled   bool
+		wantSent  []any
+		wantErr   bool
+		notFound  bool
+	}{
+		{name: "text field takes the string", fieldType: "text", enabled: false, wantSent: []any{"false"}},
+		{name: "text field enable", fieldType: "text", enabled: true, wantSent: []any{"true"}},
+		{name: "boolean field falls back to bool", fieldType: "boolean", enabled: false, wantSent: []any{"false", false}},
+		{name: "boolean field enable", fieldType: "boolean", enabled: true, wantSent: []any{"true", true}},
+		{name: "missing field fails", fieldType: "", enabled: false, wantSent: []any{"false", false}, wantErr: true},
+		{name: "server error is not retried", fieldType: "text", status: http.StatusInternalServerError, wantSent: []any{"false"}, wantErr: true},
+		{name: "forbidden is not retried", fieldType: "text", status: http.StatusForbidden, wantSent: []any{"false"}, wantErr: true},
+		{name: "unknown device", fieldType: "text", status: http.StatusNotFound, wantSent: []any{"false"}, wantErr: true, notFound: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, sent := pxeFieldNetBox(t, tc.fieldType, tc.status)
+			defer srv.Close()
+			err := newTestClient(t, srv.URL).SetPXEEnabled(context.Background(), 12, tc.enabled)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+			}
+			if tc.notFound && !errors.Is(err, ErrNotFound) {
+				t.Errorf("err = %v, want ErrNotFound", err)
+			}
+			if !reflect.DeepEqual(*sent, tc.wantSent) {
+				t.Errorf("PATCHed pxe_enabled values = %#v, want %#v", *sent, tc.wantSent)
+			}
+		})
+	}
+}
+
+func TestSetPXEEnabledBothRejectedReportsBoth(t *testing.T) {
+	srv, _ := pxeFieldNetBox(t, "", 0)
+	defer srv.Close()
+	err := newTestClient(t, srv.URL).SetPXEEnabled(context.Background(), 12, false)
+	if err == nil {
+		t.Fatal("expected an error when NetBox rejects both encodings")
+	}
+	if got := err.Error(); !strings.Contains(got, "string rejected") || !strings.Contains(got, "boolean rejected") || !strings.Contains(got, "Invalid value for custom field") {
+		t.Errorf("error %q must name both rejected encodings and NetBox's reason", got)
+	}
+}
+
 func TestCfBool(t *testing.T) {
 	tr := true
 	cases := []struct {
@@ -217,7 +304,12 @@ func TestCfBool(t *testing.T) {
 		want *bool
 	}{
 		{map[string]any{"pxe_enabled": true}, &tr},
+		{map[string]any{"pxe_enabled": false}, boolp(false)},
+		{map[string]any{"pxe_enabled": "true"}, &tr},
 		{map[string]any{"pxe_enabled": "false"}, boolp(false)},
+		{map[string]any{"pxe_enabled": "FALSE"}, boolp(false)},
+		{map[string]any{"pxe_enabled": ""}, nil},
+		{map[string]any{"pxe_enabled": "flase"}, nil},
 		{map[string]any{"pxe_enabled": nil}, nil},
 		{map[string]any{}, nil},
 	}
