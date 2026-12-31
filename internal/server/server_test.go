@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -254,6 +255,22 @@ func TestProvisionedCallbackOK(t *testing.T) {
 	}
 	if len(res.writes) != 1 || res.writes[0] != 12 {
 		t.Errorf("expected SetPXEEnabled on device 12, got writes=%v", res.writes)
+	}
+}
+
+func TestProvisionedCallbackWriteFailure(t *testing.T) {
+	// a failed write leaves pxe_enabled=true, so the host would re-install on every PXE boot: it must surface as a 502
+	res := &fakeNB{
+		byName:   map[string]*model.Host{"web01": testHost()},
+		writeErr: errors.New("netbox patch device 12 pxe_enabled: string rejected, boolean rejected"),
+	}
+	h := newTestServerToken(t, res, "local", "prov-secret").Router()
+
+	if rec := post(t, h, "/provisioned/web01", "prov-secret"); rec.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want 502", rec.Code)
+	}
+	if !strings.Contains(do(t, h, "/metrics").Body.String(), `bootapi_provisioned_total{result="error"} 1`) {
+		t.Error("provisioned error metric not incremented")
 	}
 }
 

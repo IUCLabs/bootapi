@@ -54,7 +54,8 @@ authenticates it.
 ## NetBox write scope
 
 bootapi performs exactly one NetBox write: `PATCH /api/dcim/devices/{id}/` setting
-`custom_fields.pxe_enabled=false` from the provisioned callback. Its NetBox token
+`custom_fields.pxe_enabled` to `"false"` from the provisioned callback (or JSON
+`false` when NetBox rejects the string because the field is still boolean). Its NetBox token
 therefore needs **write on the device `pxe_enabled` custom field** in addition to
 read on devices/interfaces/ip-addresses. Scope the `bootapi` NetBox
 role/permission to just that (a NetBox object-permission constrained to
