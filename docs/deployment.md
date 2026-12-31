@@ -78,7 +78,7 @@ you install the internal CA early in `%post`, you may set
 - **terraform-netbox**: create the `bootapi` NetBox token (read + write on the
   `pxe_enabled` device custom field) and seed it, `provision_token` and
   `root_password_hash` into the Vault kv path above. Also define the `pxe_enabled`
-  boolean custom field on the Device model.
+  text custom field on the Device model, with validation regex `^(true|false)$`.
 
 ## DHCP change (the cutover)
 

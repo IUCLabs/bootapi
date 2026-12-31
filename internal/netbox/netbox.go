@@ -311,10 +311,12 @@ func (c *Client) SetPXEEnabled(ctx context.Context, deviceID int, enabled bool) 
 	if !errors.As(err, &strErr) {
 		return err
 	}
-	if boolErr := c.patchPXEEnabled(ctx, deviceID, enabled); boolErr != nil {
-		return fmt.Errorf("netbox patch device %d pxe_enabled: string rejected (%v), boolean rejected: %w", deviceID, strErr, boolErr)
+	boolErr := c.patchPXEEnabled(ctx, deviceID, enabled)
+	var boolBad *badRequestError
+	if !errors.As(boolErr, &boolBad) {
+		return boolErr
 	}
-	return nil
+	return fmt.Errorf("netbox patch device %d pxe_enabled: string rejected (HTTP 400: %s); boolean rejected (HTTP 400: %s)", deviceID, strErr.body, boolBad.body)
 }
 
 // badRequestError is NetBox's HTTP 400, raised when a custom field value does
@@ -477,9 +479,10 @@ func cfString(cf map[string]any, key string) string {
 	return ""
 }
 
-// cfBool reads a custom field stored as a JSON boolean or as a "true"/"false"
-// string. Returns nil when the field is absent, null or unparseable so callers
-// can distinguish "unset" from "false".
+// cfBool reads a custom field stored as a JSON boolean or as a string:
+// "true"/"1"/"yes" or "false"/"0"/"no", case-insensitive. Returns nil when the
+// field is absent, null or unparseable so callers can distinguish "unset" from
+// "false".
 func cfBool(cf map[string]any, key string) *bool {
 	if cf == nil {
 		return nil
@@ -487,7 +490,7 @@ func cfBool(cf map[string]any, key string) *bool {
 	switch v := cf[key].(type) {
 	case bool:
 		return &v
-	case string: // tolerate "true"/"false" string encodings
+	case string:
 		switch strings.ToLower(v) {
 		case "true", "1", "yes":
 			b := true

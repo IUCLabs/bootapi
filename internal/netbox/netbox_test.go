@@ -214,8 +214,8 @@ func TestSetPXEEnabled(t *testing.T) {
 
 // pxeFieldNetBox fakes NetBox's custom-field validation for a PATCH on device
 // 12: fieldType "text" rejects a JSON boolean and "boolean" rejects a string,
-// each with a 400, as NetBox's CustomField.validate does; "" means the field
-// does not exist, so every value is rejected. status overrides the response.
+// each with a 400; "" means the field does not exist, so every value is
+// rejected. The 400 bodies are NetBox v4.6.5's. status overrides the response.
 func pxeFieldNetBox(t *testing.T, fieldType string, status int) (*httptest.Server, *[]any) {
 	t.Helper()
 	var sent []any
@@ -243,7 +243,14 @@ func pxeFieldNetBox(t *testing.T, fieldType string, status int) (*httptest.Serve
 			return
 		}
 		w.WriteHeader(http.StatusBadRequest)
-		writeJSON(w, `{"__all__":["Invalid value for custom field 'pxe_enabled'"]}`)
+		switch fieldType {
+		case "text":
+			writeJSON(w, `{"__all__":["Invalid value for custom field 'pxe_enabled': Value must be a string."]}`)
+		case "boolean":
+			writeJSON(w, `{"__all__":["Invalid value for custom field 'pxe_enabled': Value must be true or false."]}`)
+		default:
+			writeJSON(w, `{"custom_fields":{"pxe_enabled":"Custom field 'pxe_enabled' does not exist for this object type."}}`)
+		}
 	}))
 	return srv, &sent
 }
@@ -292,8 +299,15 @@ func TestSetPXEEnabledBothRejectedReportsBoth(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error when NetBox rejects both encodings")
 	}
-	if got := err.Error(); !strings.Contains(got, "string rejected") || !strings.Contains(got, "boolean rejected") || !strings.Contains(got, "Invalid value for custom field") {
-		t.Errorf("error %q must name both rejected encodings and NetBox's reason", got)
+	got := err.Error()
+	if !strings.Contains(got, "string rejected") || !strings.Contains(got, "boolean rejected") {
+		t.Errorf("error %q must name both rejected encodings", got)
+	}
+	if n := strings.Count(got, "does not exist for this object type"); n != 2 {
+		t.Errorf("error %q must carry both NetBox rejection bodies, found %d", got, n)
+	}
+	if n := strings.Count(got, "netbox patch device 12"); n != 1 {
+		t.Errorf("error %q repeats the device prefix %d times, want once", got, n)
 	}
 }
 
